@@ -26,8 +26,8 @@ sudo pacman -S python-pipx   # Arch Linux
 pipx ensurepath
 
 # Clone and install
-git clone https://github.com/b-3llum/kerb-map /opt/kerb-map
-pipx install /opt/kerb-map
+git clone https://github.com/b-3llum/kerb-map ~/kerb-map
+pipx install ~/kerb-map
 
 # Reload shell
 source ~/.zshrc   # or ~/.bashrc
@@ -45,10 +45,10 @@ kerb-map --help
 The simplest approach. Creates a global command that calls the script directly.
 
 ```bash
-git clone https://github.com/b-3llum/kerb-map /opt/kerb-map
-pip install -r /opt/kerb-map/requirements.txt --break-system-packages
+git clone https://github.com/b-3llum/kerb-map ~/kerb-map
+pip install -r ~/kerb-map/requirements.txt --break-system-packages
 
-sudo bash -c 'printf "#!/usr/bin/env bash\nexec python /opt/kerb-map/kerb-map.py \"\$@\"\n" \
+sudo bash -c 'printf "#!/usr/bin/env bash\nexec python ~/kerb-map/kerb-map.py \"\$@\"\n" \
   > /usr/local/bin/kerb-map'
 sudo chmod +x /usr/local/bin/kerb-map
 
