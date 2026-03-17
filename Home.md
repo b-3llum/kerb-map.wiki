@@ -6,7 +6,6 @@
 
 ---
 
-![kerb-map](https://img.shields.io/badge/kerb--map-Kerberos%20Attack%20Surface%20Mapper-red?style=for-the-badge&logo=python&logoColor=white)
 
 ## Wiki Pages
 
