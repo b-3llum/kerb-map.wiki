@@ -4,6 +4,39 @@
 
 ---
 
+## Project Entry Point Structure
+
+Understanding how the CLI is wired is important before extending the tool:
+
+```
+kerb-map/
+├── kerb-map.py          ← Direct script (python kerb-map.py ...) — kept for convenience
+└── kerb_map/
+    ├── main.py          ← pipx/pip entry point — delegates to cli.py
+    ├── cli.py           ← Full CLI logic (argparse, run_scan, etc.)
+    ├── __main__.py      ← Enables python -m kerb_map
+    └── ...
+```
+
+**`kerb_map/main.py`** is the entry point registered in `pyproject.toml`:
+```python
+[project.scripts]
+kerb-map = "kerb_map.main:main"
+```
+
+It simply delegates to `cli.py`:
+```python
+def main():
+    from kerb_map.cli import main as _main
+    _main()
+```
+
+**`kerb_map/cli.py`** contains the full CLI — `build_parser()`, `run_scan()`, `cmd_list_scans()`, `cmd_show_scan()`, and `main()`. This is where you add new flags, new module calls, and new output options.
+
+**`kerb-map.py`** at the root is kept so users can still run `python kerb-map.py` without installing. It is identical to `cli.py`.
+
+---
+
 ## Adding a CVE Module
 
 All CVE modules inherit from `CVEBase` and return a `CVEResult` dataclass. Adding a new check is three steps.
@@ -42,7 +75,6 @@ class MyCVE(CVEBase):
         )
 
     def _my_detection_logic(self) -> bool:
-        # Query LDAP for the condition
         entries = self.ldap.query(
             search_filter="(objectClass=domainDNS)",
             attributes=["someAttribute"],
@@ -66,13 +98,13 @@ class CVEScanner:
             NoPac(ldap_client, dc_ip, domain),
             ADCSAudit(ldap_client, dc_ip, domain),
             MS14068(ldap_client, dc_ip, domain),
-            MyCVE(ldap_client, dc_ip, domain),   # ← Add here for safe check
+            MyCVE(ldap_client, dc_ip, domain),   # ← safe check (LDAP only)
         ]
         self._loud = [
             ZeroLogon(ldap_client, dc_ip, domain),
             PrintNightmare(ldap_client, dc_ip, domain),
             PetitPotam(ldap_client, dc_ip, domain),
-            # MyCVE here if it generates event log noise
+            # MyCVE here instead if it generates event log noise
         ]
 ```
 
@@ -121,10 +153,10 @@ class MyEnumerator:
         return results
 ```
 
-### Step 2 — Wire into kerb-map.py
+### Step 2 — Wire into cli.py
 
 ```python
-# kerb-map.py
+# kerb_map/cli.py
 
 from kerb_map.modules.my_enumerator import MyEnumerator
 
@@ -152,6 +184,21 @@ for item in user_data.get("my_findings", []):
             "next_step":"custom_exploit.py ...",
             "category": "custom",
         })
+```
+
+---
+
+## Adding a New CLI Flag
+
+Add flags in `cli.py` inside `build_parser()`, then handle them in `run_scan()`:
+
+```python
+# In build_parser():
+p.add_argument("--my-flag", action="store_true", help="Enable my custom check")
+
+# In run_scan():
+if args.my_flag:
+    my_data = MyEnumerator(ldap).enumerate()
 ```
 
 ---

@@ -1,6 +1,10 @@
 # kerb-map Wiki
 
+<table align="center"><tr><td align="center">
+
 ![kerb-map](https://raw.githubusercontent.com/b-3llum/kerb-map/main/assets/banner.png)
+
+</td></tr></table>
 
 **Kerberos Attack Surface Mapper** — Active Directory enumeration, CVE detection, and ranked attack path generation for authorised penetration testing engagements.
 
@@ -65,10 +69,10 @@ Output: a ranked priority table with pre-filled exploit commands, ready to execu
 ┌─────────────────────────────────────────────────────────┐
 │                      kerb-map                           │
 │                                                         │
-│  CLI (argparse)                                         │
+│  kerb-map.py / kerb_map/cli.py (CLI + argparse)         │
 │       │                                                 │
 │       ▼                                                 │
-│  LDAPClient ──── Single authenticated session ───────   │
+│  LDAPClient ──── Single authenticated session           │
 │       │                                                 │
 │       ├──► SPNScanner        (Kerberoast surface)       │
 │       ├──► ASREPScanner      (no-preauth accounts)      │
@@ -89,6 +93,18 @@ Output: a ranked priority table with pre-filled exploit commands, ready to execu
 └─────────────────────────────────────────────────────────┘
 ```
 
+### Entry Point Structure
+
+```
+kerb-map/
+├── kerb-map.py          ← Direct script usage (python kerb-map.py ...)
+├── pyproject.toml       ← pip/pipx entry: kerb_map.main:main
+└── kerb_map/
+    ├── main.py          ← Delegates to cli.py (pip/pipx entry point)
+    ├── cli.py           ← Full CLI logic
+    └── __main__.py      ← Enables python -m kerb_map
+```
+
 ---
 
 ## Quick Start
@@ -96,6 +112,7 @@ Output: a ranked priority table with pre-filled exploit commands, ready to execu
 ```bash
 # Install
 git clone https://github.com/b-3llum/kerb-map /opt/kerb-map
+sudo chown -R $(whoami) /opt/kerb-map   # if cloned with sudo
 pipx install /opt/kerb-map
 
 # Basic scan
