@@ -1,9 +1,10 @@
 # kerb-map Wiki
 
+<table align="center"><tr><td align="center">
+
 ![kerb-map](https://raw.githubusercontent.com/b-3llum/kerb-map/main/assets/banner.png)
 
-**Kerberos Attack Surface Mapper** — Active Directory enumeration, CVE detection, and ranked attack path generation for authorised penetration testing engagements.
-
+</td></tr></table>
 ---
 
 
