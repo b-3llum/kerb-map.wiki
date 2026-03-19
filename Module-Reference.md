@@ -10,6 +10,8 @@
 - [AS-REP Scanner](#as-rep-scanner)
 - [Delegation Mapper](#delegation-mapper)
 - [User Enumerator](#user-enumerator)
+- [Encryption Auditor](#encryption-auditor)
+- [Trust Mapper](#trust-mapper)
 - [CVE Scanner](#cve-scanner)
 - [Scorer](#scorer)
 
@@ -329,6 +331,76 @@ nxc smb 192.168.1.0/24 -u Administrator -H <LOCAL_ADMIN_HASH> --local-auth
 
 ---
 
+## Encryption Auditor
+
+**Flag:** `--encryption`
+
+### What it does
+
+Audits Kerberos encryption type configuration across all domain accounts and Domain Controllers. Weak encryption (RC4/DES) enables faster offline cracking and downgrade attacks.
+
+### LDAP Query
+
+Queries `msDS-SupportedEncryptionTypes` for all enabled user accounts and all DCs (`userAccountControl` bit 8192).
+
+### Checks
+
+| Check | Condition | Risk |
+|---|---|---|
+| RC4-only accounts | `enc=0` or RC4 set without AES | HIGH |
+| DES accounts | DES-CBC-CRC or DES-CBC-MD5 enabled | CRITICAL |
+| Weak DCs | DC supports RC4 or has no explicit AES | HIGH |
+
+### Scoring
+
+All findings feed into the priority scorer:
+- Weak DCs score **65** (HIGH)
+- DES accounts score **60** (HIGH)
+
+### Detection
+
+Pure LDAP reads. Event 1644 only if LDAP diagnostic logging is enabled. No MDI detection.
+
+---
+
+## Trust Mapper
+
+**Flag:** `--trusts`
+
+### What it does
+
+Enumerates all domain trusts and assesses their risk based on direction, type, SID filtering status, and encryption.
+
+### LDAP Query
+
+```
+(objectClass=trustedDomain)
+```
+
+**Attributes:** `name`, `trustDirection`, `trustType`, `trustAttributes`, `securityIdentifier`
+
+### Risk Assessment
+
+| Configuration | Risk | Why |
+|---|---|---|
+| Forest trust + SID filtering OFF | CRITICAL | SID history injection across forest boundary |
+| Bidirectional + no SID filtering | HIGH | Pivot path with SID history abuse |
+| Bidirectional trust | MEDIUM | Pivot possible if partner domain compromised |
+| RC4 encryption on trust | LOW | Weak encryption |
+
+### Scoring
+
+| Finding | Score | Severity |
+|---|---|---|
+| Forest trust, no SID filter | 90 | CRITICAL |
+| Bidirectional, no SID filter | 75 | HIGH |
+
+### Detection
+
+Pure LDAP reads. Event 1644 only if LDAP diagnostic logging is enabled. No MDI detection.
+
+---
+
 ## CVE Scanner
 
 **Flag:** `--cves`
@@ -343,6 +415,10 @@ See the dedicated [CVE Detection](CVE-Detection) wiki page for full per-CVE docu
 | CVE-2021-42278/42287 | noPac | LDAP only | No |
 | ESC1-ESC8 | AD CS | LDAP only | No |
 | CVE-2014-6324 | MS14-068 | LDAP indicator | No |
+| MS14-025 | GPP Passwords | LDAP | No |
+| CVE-2020-17049 | Bronze Bit | LDAP | No |
+| CVE-2022-26923 | Certifried | LDAP | No |
+| — | LDAP Signing | Connection analysis | No |
 | CVE-2020-1472 | ZeroLogon | Netlogon RPC | Yes |
 | CVE-2021-34527 | PrintNightmare | RPC \pipe\spoolss | Yes |
 | CVE-2021-36942 | PetitPotam | RPC LSARPC | Yes |
@@ -363,15 +439,18 @@ The scorer is the layer that makes kerb-map operationally useful rather than jus
 |---|---|---|
 | CVE — CRITICAL | 98 | None |
 | Unconstrained Delegation | 95 | None — always critical |
-| Password spray (no lockout) | 85 | None |
-| DnsAdmins member | 88 | None |
-| CVE — HIGH | 85 | None |
+| Trust Abuse (forest, no SID filter) | 90 | Forest trust, SID filtering disabled |
 | AS-REP + admin group | 90 | +15 for admin membership |
-| AS-REP standard | 75 | Base |
-| SPN Kerberoast | 0–100 | Dynamic (see SPN Scanner) |
+| DnsAdmins member | 88 | None |
+| Password spray (no lockout) | 85 | None |
+| CVE — HIGH | 85 | None |
 | Constrained Deleg S4U2Self | 80 | Protocol transition required |
+| AS-REP standard | 75 | Base |
+| Trust abuse (bidir, no SID filter) | 75 | Bidirectional, SID filtering disabled |
+| SPN Kerberoast | 0–100 | Dynamic (see SPN Scanner) |
 | RBCD | 70 | Base |
-| Trust abuse (SID filtering off) | 75 | Base |
+| Weak DC Encryption | 65 | RC4/no AES on DC |
+| DES Account | 60 | DES enabled on account |
 
 ### Priority Table Output
 

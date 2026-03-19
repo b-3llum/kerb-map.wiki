@@ -78,7 +78,9 @@ Output: a ranked priority table with pre-filled exploit commands, ready to execu
 │       ├──► ASREPScanner      (no-preauth accounts)      │
 │       ├──► DelegationMapper  (all 3 types)              │
 │       ├──► UserEnumerator    (policy, trusts, LAPS)     │
-│       └──► CVEScanner        (6 CVE/misconfiguration)   │
+│       ├──► EncryptionAuditor (RC4/DES weak config)      │
+│       ├──► TrustMapper       (trust + SID filtering)    │
+│       └──► CVEScanner        (10 CVE/misconfiguration)  │
 │                │                                        │
 │                ▼                                        │
 │           Scorer  ──── cross-correlates everything      │

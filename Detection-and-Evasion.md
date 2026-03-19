@@ -13,6 +13,12 @@
 | AS-REP scan | 🟢 LOW | None | No | Pure LDAP read |
 | AD CS template audit | 🟢 LOW | None | No | Configuration partition LDAP |
 | MS14-068 check | 🟢 LOW | None | No | Domain functional level check only |
+| Encryption audit | 🟢 LOW | 1644 (if diag logging on) | No | Pure LDAP read |
+| Trust mapping | 🟢 LOW | 1644 (if diag logging on) | No | Pure LDAP read |
+| GPP Passwords (MS14-025) | 🟢 LOW | 1644 | No | Pure LDAP read |
+| Bronze Bit (CVE-2020-17049) | 🟢 LOW | 1644 | No | Pure LDAP read |
+| Certifried (CVE-2022-26923) | 🟢 LOW | 1644 | No | Pure LDAP read |
+| LDAP Signing check | 🟢 LOW | 1644 | No | Connection port analysis |
 | Kerberoasting — AES tickets | 🟡 MEDIUM | 4769 per ticket request | Possible | Blend in with legitimate service auth |
 | Kerberoasting — RC4 tickets | 🔴 HIGH | 4769 (EncryptionType 0x17) | Yes | MDI flags RC4 requests from AES-capable domains |
 | ZeroLogon probe | 🟡 MEDIUM-HIGH | 5827, 5828 on patched DCs | Yes | Netlogon events generated on rejection |

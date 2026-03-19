@@ -43,6 +43,8 @@ kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -k
 | `--delegation` | Delegation Mapper only | Unconstrained, Constrained, RBCD |
 | `--users` | User Enumerator only | Policy, trusts, DnsAdmins, LAPS |
 | `--cves` | CVE Scanner only | Safe checks + optionally aggressive |
+| `--encryption` | Encryption Auditor only | RC4/DES weak encryption audit |
+| `--trusts` | Trust Mapper only | Domain trust + SID filtering risk assessment |
 | `--aggressive` | Adds RPC CVE probes | ZeroLogon, PrintNightmare, PetitPotam — generates Event 5145 |
 
 Flags can be combined:

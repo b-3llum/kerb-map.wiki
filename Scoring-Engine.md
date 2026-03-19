@@ -147,10 +147,22 @@ DnsAdmins → SYSTEM on any DC via DLL injection into the DNS service. Consisten
 ### Trust Findings
 
 ```
-Domain trust with SID filtering disabled  → 75  (HIGH)
+Forest trust, SID filtering disabled      → 90  (CRITICAL)
+Bidirectional, SID filtering disabled     → 75  (HIGH)
 ```
 
-SID filtering disabled means an attacker with DA in one domain can inject SID history to access resources in the trusted domain.
+SID filtering disabled means an attacker with DA in one domain can inject SID history to access resources in the trusted domain. Forest trusts score higher due to wider blast radius.
+
+---
+
+### Encryption Findings
+
+```
+Weak DC Encryption (RC4/no AES)           → 65  (HIGH)
+DES Account                               → 60  (HIGH)
+```
+
+Weak encryption on Domain Controllers enables downgrade attacks. DES-enabled accounts use cryptographically broken ciphers.
 
 ---
 
@@ -160,17 +172,20 @@ SID filtering disabled means an attacker with DA in one domain can inject SID hi
 |---|---|---|---|
 | CVE — CRITICAL severity | 98 | CRITICAL | Any CRITICAL CVE detected |
 | Unconstrained Delegation | 95 | CRITICAL | Always |
-| Password Spray (no lockout) | 85 | CRITICAL | lockoutThreshold = 0 |
-| DnsAdmins member | 88 | HIGH | Any member found |
-| CVE — HIGH severity | 85 | HIGH | Any HIGH CVE detected |
+| Trust Abuse (forest, no SID filter) | 90 | CRITICAL | Forest trust, SID filtering disabled |
 | AS-REP + admin group | 90 | CRITICAL | Pre-auth off + admin member |
-| AS-REP standard | 75 | HIGH | Pre-auth off |
+| DnsAdmins member | 88 | HIGH | Any member found |
+| Password Spray (no lockout) | 85 | CRITICAL | lockoutThreshold = 0 |
+| CVE — HIGH severity | 85 | HIGH | Any HIGH CVE detected |
 | Kerberoast (RC4, admin, old pwd) | up to 100 | CRITICAL | Score ≥ 80 |
-| Kerberoast (RC4 only) | 40–60 | HIGH/MEDIUM | Score 40–79 |
 | Constrained Deleg w/ S4U2Self | 80 | HIGH | Protocol transition enabled |
-| Trust abuse (SID filter off) | 75 | HIGH | SID filtering disabled |
+| AS-REP standard | 75 | HIGH | Pre-auth off |
+| Trust abuse (bidir, no SID filter) | 75 | HIGH | Bidirectional, SID filtering disabled |
 | RBCD | 70 | HIGH | Attribute present |
+| Weak DC Encryption | 65 | HIGH | RC4/no AES on Domain Controller |
+| Kerberoast (RC4 only) | 40–60 | HIGH/MEDIUM | Score 40–79 |
 | CVE — MEDIUM severity | 60 | MEDIUM | |
+| DES Account | 60 | HIGH | DES enabled on account |
 | Constrained Deleg (no S4U2Self) | 50 | MEDIUM | No protocol transition |
 
 ---

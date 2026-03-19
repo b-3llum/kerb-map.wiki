@@ -98,6 +98,10 @@ class CVEScanner:
             NoPac(ldap_client, dc_ip, domain),
             ADCSAudit(ldap_client, dc_ip, domain),
             MS14068(ldap_client, dc_ip, domain),
+            GPPPasswords(ldap_client, dc_ip, domain),
+            BronzeBit(ldap_client, dc_ip, domain),
+            Certifried(ldap_client, dc_ip, domain),
+            LDAPSigning(ldap_client, dc_ip, domain),
             MyCVE(ldap_client, dc_ip, domain),   # ← safe check (LDAP only)
         ]
         self._loud = [
