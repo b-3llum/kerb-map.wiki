@@ -2,6 +2,13 @@
 
 > Deep dive into every kerb-map scan module — what it queries, how it scores findings, what the output means, and the exact exploitation commands that follow.
 
+> **Note on result completeness:** every module below ultimately calls
+> `LDAPClient.query()`, which uses RFC 2696 simple paged results
+> (control OID `1.2.840.113556.1.4.319`) under the hood. Domains with
+> more than `MaxPageSize` (default 1000) matching objects are paged
+> through transparently — counts you see in the output are the real
+> totals, not silent truncations at 1000.
+
 ---
 
 ## Table of Contents

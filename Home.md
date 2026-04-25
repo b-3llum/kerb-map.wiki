@@ -16,7 +16,8 @@
 |---|---|
 | [Home](Home) | This page — overview and navigation |
 | [Installation & Setup](Installation-and-Setup) | All install methods, dependencies, first run |
-| [Authentication](Authentication) | Password, Pass-the-Hash, Kerberos ccache |
+| [Authentication](Authentication) | Password, Pass-the-Hash, Kerberos ccache, secret-handling (stdin/env/prompt) |
+| [Transport & TLS](Transport-and-TLS) | LDAPS / StartTLS / signed SASL / plain — auto-fallback chain and pinning |
 | [Module Reference](Module-Reference) | Deep dive into every scan module |
 | [CVE Detection](CVE-Detection) | Every CVE check explained with exploitation paths |
 | [Scoring Engine](Scoring-Engine) | How findings are ranked and prioritised |

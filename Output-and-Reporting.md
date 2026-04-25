@@ -1,6 +1,6 @@
 # Output & Reporting
 
-> kerb-map produces output in four forms: Rich terminal output, JSON export, BloodHound-compatible JSON, and a local SQLite scan history cache.
+> kerb-map produces output in four forms: Rich terminal output, JSON export, **BloodHound-Lite** JSON (kerb-map's own JSON shape — *not* BloodHound-CE ingestible as-is), and a local SQLite scan history cache.
 
 ---
 
@@ -208,25 +208,50 @@ Default filename: `kerb-map_corp.local_20240315_143022.json`
 
 ---
 
-## BloodHound Export
+## BloodHound-Lite Export
+
+> **Heads-up — naming change.** This used to be `-o bloodhound` and was
+> documented as "BloodHound-compatible." It is **not** ingestible into
+> BloodHound CE / 4.x / 5.x as-is, so the flag was renamed to
+> `-o bloodhound-lite` and the misleading description was removed. A
+> real BH-CE-compatible exporter is on the roadmap; for now this format
+> is kerb-map's own JSON shape, used by `--show-scan` for replay.
 
 ```bash
-kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p pass -o bloodhound
+kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p -o bloodhound-lite
 
 # Custom filename
-kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p pass \
-    -o bloodhound --outfile corp_kerb.json
+kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p \
+    -o bloodhound-lite --outfile corp_kerb.json
 ```
 
-Writes a BloodHound-compatible JSON file with custom node properties for Kerberoastable and AS-REP Roastable accounts. The file can be dragged into the BloodHound UI for import.
+The default filename is `kerb-map_<domain>_<ts>.bloodhound-lite.json` so
+nobody mistakes it for a real BloodHound zip.
 
-**Properties added to BloodHound nodes:**
-- `hasspn: true` — Kerberoastable accounts
-- `kerberoastable: true`
-- `dontreqpreauth: true` — AS-REP Roastable accounts
-- `pwdlastset` — password age in days
+**What's in the file:**
 
-This lets BloodHound's attack path queries factor in Kerberoastable accounts as owned/compromised nodes.
+- One JSON document with a `meta` block and a deduplicated `data` array of nodes
+- Each node has `ObjectIdentifier` (currently `DOMAIN\account`), `ObjectType` (User / Computer / Domain), and `Properties` carrying the kerb-map-specific fields below
+- Custom property keys per node type:
+  - **Kerberoastable users:** `kerberoastable`, `hasspn`, `pwdlastset` (password age in days)
+  - **AS-REP roastable:** `dontreqpreauth`
+  - **Unconstrained delegation computers:** `unconstraineddelegation`, `dnshostname`
+  - **Constrained delegation:** `allowedtodelegate`, `trustedtoauth`
+  - **RBCD targets:** `rbcd`, `dnshostname`
+  - **Hygiene findings:** `credentialexposed`, `sidhistory`, `passwordagedays`, `pwdneverexpires`
+  - **Trusts:** `trustdirection`, `sidfiltering`, `trustrisk`
+
+**Why it does not ingest into BloodHound CE today:**
+
+| Required by BH CE | What kerb-map currently emits |
+|---|---|
+| Domain SIDs in `S-1-5-21-...` form | `DOMAIN\account` strings |
+| Separate `users.json`, `computers.json`, `groups.json`, `domains.json` files inside a zip | One flat JSON document |
+| Edges (`HasSession`, `MemberOf`, `AdminTo`, etc.) | No edges |
+| Conformant `meta.type` / `meta.methods` | Custom `meta` block |
+
+The full BH-CE-compatible exporter is tracked in
+[`CLAUDE_CODE_BRIEF`](https://github.com/b-3llum/kerb-map/blob/main/files/CLAUDE_CODE_BRIEF.md) §1.6 option (a).
 
 ---
 

@@ -4,10 +4,53 @@
 
 ---
 
+## How to Supply the Secret (do this first)
+
+`-p Password123` and `-H <hash>` work, but on shared hosts the secret is
+visible in `ps aux`, in `~/.bash_history`, and in any `auditd` rule that
+captures process arguments. kerb-map gives you four ways to provide a
+password (or hash) — pick whichever survives your threat model.
+
+| Source | Example | Notes |
+|---|---|---|
+| **Interactive prompt** | `-p` (no value) | `getpass`-style prompt; nothing on argv. Works for `-H` too. |
+| **stdin** | `--password-stdin <<< 'Pa$$w0rd'` | One line, trailing CR/LF stripped. `--hash-stdin` for hashes. |
+| **Environment variable** | `--password-env KERB_PW` | Reads `$KERB_PW`. Use `--hash-env` for hashes. Fails fast if the variable is unset. |
+| **Literal argv (legacy)** | `-p Password123` | Still supported, but leaks via `ps aux` — avoid on shared hosts. |
+
+The four sources are **mutually exclusive** for a given credential — combining `-p Foo`, `--password-stdin`, and `--password-env BAR` will exit with `code 1` rather than silently picking one.
+
+```bash
+# Three safe ways to do the same scan
+kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p                       # prompt
+kerb-map -d corp.local -dc 192.168.1.10 -u jsmith --password-stdin <<< 'Pa$$w0rd'
+KERB_PW='Pa$$w0rd' kerb-map -d corp.local -dc 192.168.1.10 -u jsmith --password-env KERB_PW
+
+# Same options exist for NTLM hashes
+kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -H                       # prompt
+kerb-map -d corp.local -dc 192.168.1.10 -u jsmith --hash-stdin <<< '31d6cfe0d16ae931b73c59d7e0c089c0'
+```
+
+**Verify it isn't leaking:**
+
+```bash
+# In one shell:
+kerb-map -d corp.local -dc 192.168.1.10 -u jsmith --password-stdin <<< 'Pa$$w0rd' --hygiene
+# In another shell, while the scan runs:
+ps aux | grep kerb-map     # should NOT contain 'Pa$$w0rd'
+```
+
+The actual scan command, with the credential resolved internally, never appears in argv.
+
+---
+
 ## Method 1 — Plaintext Password
 
 ```bash
-kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p Password123
+# Recommended on shared hosts: prompt for the password
+kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p
+
+# Stdin / env / literal — see the table above for trade-offs
 ```
 
 **When to use:** Initial access after a password spray, phish, or provided credentials.
@@ -144,7 +187,9 @@ This means kerb-map generates only **one** authentication event on the DC (Event
 | Error | Cause | Fix |
 |---|---|---|
 | `LDAPBindError: invalidCredentials` | Wrong password or hash | Double-check credentials |
-| `LDAPSocketOpenError` | DC not reachable on port 389 | Check network, firewall |
+| `All LDAP transports failed: …` | DC unreachable on 636/389 or refused every transport | See [Transport & TLS](Transport-and-TLS) for the fallback chain and pin a transport with `--ldaps` / `--starttls` / `--no-tls` |
+| `--password-env: environment variable 'X' is not set` | `--password-env X` named a variable that does not exist | `export X=...` first, or use `--password-stdin` / interactive prompt |
+| `--password-stdin: no input received on stdin` | `--password-stdin` was passed but stdin was empty | Pipe the password in, e.g. `... --password-stdin <<< "$PW"` |
 | `KRB_AP_ERR_SKEW` | Clock skew > 5 minutes | Sync clock with `ntpdate` |
 | `KDC_ERR_PREAUTH_FAILED` | Wrong password for Kerberos | Use -p or -H instead of -k |
 | `KDC_ERR_C_PRINCIPAL_UNKNOWN` | Username doesn't exist | Verify username |
@@ -156,4 +201,5 @@ This means kerb-map generates only **one** authentication event on the DC (Event
 
 - [Installation & Setup](Installation-and-Setup)
 - [Flag Reference](Flag-Reference)
+- [Transport & TLS](Transport-and-TLS) — how the bind negotiates LDAPS / StartTLS / signed SASL / plain
 - [AD Pentest Methodology — Initial Access](AD-Pentest-Methodology#3-phase-1--reconnaissance--initial-access)

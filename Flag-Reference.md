@@ -14,22 +14,45 @@ Complete reference for every kerb-map CLI flag.
 
 ---
 
-## Authentication (Pick One)
+## Authentication (Pick One Credential, One Source)
+
+`-p` and `-H` accept an optional value: omit it to be prompted via
+`getpass`. Pair either flag with `--*-stdin` or `--*-env` to keep the
+secret off `argv`.
 
 | Flag | Description | Example |
 |---|---|---|
-| `-p / --password` | Plaintext password | `-p Password123` |
-| `-H / --hash` | NTLM hash — LM:NT or NT only | `-H aad3...:31d6...` |
+| `-p / --password [PASSWORD]` | Plaintext password (omit value to prompt) | `-p` or `-p Password123` |
+| `--password-stdin` | Read password from stdin (one line) | `--password-stdin <<< 'Pa$$w0rd'` |
+| `--password-env VAR` | Read password from env var | `--password-env KERB_PW` |
+| `-H / --hash [HASH]` | NTLM hash LM:NT or NT only (omit to prompt) | `-H` or `-H 31d6...` |
+| `--hash-stdin` | Read NTLM hash from stdin | `--hash-stdin <<< '31d6cfe0d16ae931b73c59d7e0c089c0'` |
+| `--hash-env VAR` | Read NTLM hash from env var | `--hash-env KERB_HASH` |
 | `-k / --kerberos` | Use ccache ticket (set `KRB5CCNAME` first) | `-k` |
 
+The four sources for a given credential (literal, stdin, env, prompt)
+are mutually exclusive — combining them exits with `code 1`.
+
 ```bash
-# NT hash only (LM auto-padded)
-kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -H 31d6cfe0d16ae931b73c59d7e0c089c0
+# Prompt for password (recommended on shared hosts)
+kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p
+
+# Stdin
+kerb-map -d corp.local -dc 192.168.1.10 -u jsmith --password-stdin <<< 'Pa$$w0rd'
+
+# Env
+KERB_PW='Pa$$w0rd' kerb-map -d corp.local -dc 192.168.1.10 -u jsmith --password-env KERB_PW
+
+# NT hash only (LM auto-padded), prompt
+kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -H
 
 # Kerberos ccache
 export KRB5CCNAME=/tmp/jsmith.ccache
 kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -k
 ```
+
+See [Authentication](Authentication) for the full how-to including a
+`ps aux` verification recipe.
 
 ---
 
@@ -64,8 +87,8 @@ kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p pass --all --cves --aggress
 | Flag | Description | Default |
 |---|---|---|
 | `-o json` | Write full results to JSON file | Off |
-| `-o bloodhound` | Write BloodHound-compatible JSON | Off |
-| `--outfile <name>` | Override output filename | `kerb-map_<domain>_<ts>.json` |
+| `-o bloodhound-lite` | Write kerb-map's own JSON shape (**not** BloodHound-CE ingestible — see [Output & Reporting](Output-and-Reporting#bloodhound-lite-export)) | Off |
+| `--outfile <name>` | Override output filename | `kerb-map_<domain>_<ts>.<ext>` |
 | `--top <N>` | Show top N priority targets in table | 15 |
 | `--no-cache` | Do not save to local SQLite database | Off (saves by default) |
 
@@ -75,8 +98,22 @@ kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p pass --all --cves --aggress
 
 | Flag | Description | Default |
 |---|---|---|
-| `--stealth` | Add 0.8–3.0s random jitter between LDAP queries | Off |
+| `--stealth` | Add 0.4–2.0s random jitter between LDAP queries | Off |
 | `--timeout <N>` | LDAP connection timeout in seconds | 10 |
+
+---
+
+## Transport (mutually exclusive — default is auto)
+
+By default kerb-map negotiates the strongest LDAP transport the DC
+accepts: LDAPS → StartTLS → signed SASL (with `-k`) → plain. Use one
+of the flags below to pin a single transport. See [Transport & TLS](Transport-and-TLS).
+
+| Flag | Description |
+|---|---|
+| `--ldaps` | Force LDAPS on 636. Skip the fallback chain. |
+| `--starttls` | Force plain 389 + StartTLS upgrade. |
+| `--no-tls` | Force plain 389 + simple/NTLM bind — channel is unencrypted and unsigned. |
 
 ---
 
@@ -120,8 +157,11 @@ kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p pass --spn
 kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p pass \
     --cves --aggressive
 
-# Pass-the-Hash, all modules, BloodHound export
+# Pass-the-Hash, all modules, BloodHound-Lite export
 kerb-map -d corp.local -dc 192.168.1.10 -u jsmith \
-    -H 31d6cfe0d16ae931b73c59d7e0c089c0 \
-    --all --cves -o bloodhound
+    --hash-env KERB_HASH \
+    --all --cves -o bloodhound-lite
+
+# Hardened DC: pin StartTLS and prompt for the password
+kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p --starttls --hygiene
 ```
