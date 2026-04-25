@@ -12,6 +12,7 @@
 - [User Enumerator](#user-enumerator)
 - [Encryption Auditor](#encryption-auditor)
 - [Trust Mapper](#trust-mapper)
+- [Hygiene Auditor](#hygiene-auditor)
 - [CVE Scanner](#cve-scanner)
 - [Scorer](#scorer)
 
@@ -398,6 +399,86 @@ Enumerates all domain trusts and assesses their risk based on direction, type, S
 ### Detection
 
 Pure LDAP reads. Event 1644 only if LDAP diagnostic logging is enabled. No MDI detection.
+
+---
+
+## Hygiene Auditor
+
+**Flag:** `--hygiene`
+
+### What it does
+
+Audits the defensive posture of the domain — the things that turn a hardened
+environment into a soft target even when no single CVE is present. Pure LDAP,
+no RPC. Every check is a passive read against the directory.
+
+### Sub-checks
+
+| Check | What it flags |
+|---|---|
+| **krbtgt password age** | krbtgt has not been rotated in >180 days. Operators who already exfiltrated the krbtgt hash can mint Golden Tickets indefinitely. |
+| **LAPS coverage** | Percentage of domain-joined computers with `ms-Mcs-AdmPwd` populated. Sub-90% coverage is reported. |
+| **AdminSDHolder orphans** | Accounts with `adminCount=1` that are no longer in any protected group — the SDProp ACL pin is permanent, so they keep the AdminSDHolder ACL even after demotion. |
+| **FGPP audit** | Fine-Grained Password Policy coverage on privileged accounts. Flags when DAs / EAs are not covered by a stronger policy than the default domain policy. |
+| **SID History** | Any account with `sIDHistory` populated — checks for legitimate trust migration vs. malicious injection (see [Module Reference — Trust Mapper](#trust-mapper)). |
+| **Credential exposure** | Passwords stored in plaintext in `description`, `comment`, or `info` LDAP fields (regex match on common patterns: `pw`, `pass`, `pwd`, plus 8+ printable chars). |
+| **Primary group abuse** | Accounts whose `primaryGroupID` points at a privileged group (519/512/518/516) instead of the canonical `Domain Users`. Often a stealth-persistence trick. |
+| **Stale computers** | Domain-joined computers with `lastLogonTimestamp` older than the configured threshold. Each one is an attack-surface footprint nobody reviews. |
+| **Privileged group breakdown** | Member counts for Domain Admins, Enterprise Admins, Schema Admins, Account Operators, Backup Operators, Server Operators, Print Operators. Anything beyond the documented baseline is flagged. |
+| **Service account hygiene** | Accounts with SPNs whose passwords have not been rotated in years, or where `pwdNeverExpires` is set. Each one is a perpetually-Kerberoastable credential. |
+
+### LDAP Query
+
+A handful of focused queries — no recursive group walks, no wildcard expansion:
+
+- `(&(objectClass=user)(adminCount=1))` for AdminSDHolder pins
+- `(objectClass=msDS-PasswordSettings)` for FGPP objects
+- `(sIDHistory=*)` for SID-history accounts
+- `(|(description=*pass*)(description=*pwd*)(description=*pw=*))` plus regex for credential exposure
+- `(primaryGroupID=519)` etc. for primary-group abuse
+
+Total queries: roughly 12, all `SUBTREE` scope from the domain root or
+`CN=System,DC=…` for FGPP.
+
+### Reading the Output
+
+```
+HYGIENE — Defensive Posture Audit
+─────────────────────────────────
+  ⚠  krbtgt password age:        421 days  (rotate ≤180 days)
+  ⚠  LAPS coverage:              68 / 142 computers (47.9%)
+  ✓  AdminSDHolder orphans:      0
+  ⚠  FGPP coverage:              Privileged accounts NOT covered by stronger FGPP
+  ⚠  SID History entries:        2 accounts
+  ⚠  Credential exposure:        3 accounts (passwords in description field)
+  ✓  Primary group abuse:        0
+  ⚠  Stale computers:            18 (no logon in 180+ days)
+  ✓  Privileged group breakdown: within baseline
+  ⚠  Service account hygiene:    4 accounts (SPN + ancient password)
+```
+
+### Scoring
+
+Hygiene findings are downstream of CVE/Kerberoast findings on the priority
+table — they describe defensive gaps rather than direct attack paths. They
+still surface in JSON / SQLite output and are correlated by the Scorer
+(e.g. an account flagged for both Kerberoast AND service-account hygiene
+gets a higher priority because the credential is both crackable AND
+unlikely to ever be rotated).
+
+### Detection
+
+Pure LDAP enumeration. The same 1644 event noise as the rest of kerb-map.
+No event distinguishes "hygiene audit" from "kerb-map ran".
+
+### Why It's Worth Running Every Time
+
+The CVE checks tell you what's *exploitable today*. The hygiene auditor
+tells you what's *been broken for years and nobody noticed* — krbtgt that
+has not been rotated since the domain was built, the AdminSDHolder pin on
+the user who got demoted in 2019, the description field that says
+"Win2019! - rotate quarterly" but was last touched in 2021. These are the
+findings that survive every patch cycle.
 
 ---
 

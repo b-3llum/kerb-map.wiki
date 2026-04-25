@@ -27,6 +27,7 @@
 | [Real Lab Examples](Real-Lab-Examples) | End-to-end walkthroughs against lab environments |
 | [Extending kerb-map](Extending-kerb-map) | Writing custom modules and CVE checks |
 | [Flag Reference](Flag-Reference) | Complete CLI flag reference |
+| [Roadmap](Roadmap) | What's on `main`, what's in open PRs, what's still left for v1.2 |
 
 ---
 
@@ -80,6 +81,7 @@ Output: a ranked priority table with pre-filled exploit commands, ready to execu
 │       ├──► UserEnumerator    (policy, trusts, LAPS)     │
 │       ├──► EncryptionAuditor (RC4/DES weak config)      │
 │       ├──► TrustMapper       (trust + SID filtering)    │
+│       ├──► HygieneAuditor    (krbtgt, LAPS, FGPP, SID)  │
 │       └──► CVEScanner        (10 CVE/misconfiguration)  │
 │                │                                        │
 │                ▼                                        │

@@ -45,6 +45,7 @@ kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -k
 | `--cves` | CVE Scanner only | Safe checks + optionally aggressive |
 | `--encryption` | Encryption Auditor only | RC4/DES weak encryption audit |
 | `--trusts` | Trust Mapper only | Domain trust + SID filtering risk assessment |
+| `--hygiene` | Hygiene Auditor only | krbtgt age, LAPS coverage, AdminSDHolder pins, FGPP, SID history, credential exposure, stale machines, service-account rotation |
 | `--aggressive` | Adds RPC CVE probes | ZeroLogon, PrintNightmare, PetitPotam — generates Event 5145 |
 
 Flags can be combined:
