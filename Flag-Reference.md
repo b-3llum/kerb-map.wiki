@@ -70,6 +70,7 @@ See [Authentication](Authentication) for the full how-to including a
 | `--trusts` | Trust Mapper only | Domain trust + SID filtering risk assessment |
 | `--hygiene` | Hygiene Auditor only | krbtgt age, LAPS coverage, AdminSDHolder pins, FGPP, SID history, credential exposure, stale machines, service-account rotation |
 | `--aggressive` | Adds RPC CVE probes | ZeroLogon, PrintNightmare, PetitPotam — generates Event 5145 |
+| `--v2` | Run all v2 plugin-contract modules | DCSync rights, Shadow Credentials, BadSuccessor (CVE-2025-53779), ADCS Extended (ESC9/13/15), Pre-Win2k, GMSA + KDS root key. Auto-discovered via `@register`; additive to the legacy modules above. See [Module Reference — v2 modules](Module-Reference#v2-modules-since-v20). |
 
 Flags can be combined:
 ```bash
@@ -88,6 +89,7 @@ kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p pass --all --cves --aggress
 |---|---|---|
 | `-o json` | Write full results to JSON file | Off |
 | `-o bloodhound-lite` | Write kerb-map's own JSON shape (**not** BloodHound-CE ingestible — see [Output & Reporting](Output-and-Reporting#bloodhound-lite-export)) | Off |
+| `-o bloodhound-ce` | Write a real BloodHound CE 5.x ingestible zip (`users.json` / `computers.json` / `groups.json` / `domains.json` + custom `KerbMap*` edges from kerb-map findings). See [Output & Reporting — BloodHound CE](Output-and-Reporting#bloodhound-ce-export). | Off |
 | `--outfile <name>` | Override output filename | `kerb-map_<domain>_<ts>.<ext>` |
 | `--top <N>` | Show top N priority targets in table | 15 |
 | `--no-cache` | Do not save to local SQLite database | Off (saves by default) |

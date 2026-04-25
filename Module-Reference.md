@@ -13,6 +13,7 @@
 
 ## Table of Contents
 
+**Legacy modules** (run by default; `--all` includes them):
 - [SPN Scanner](#spn-scanner)
 - [AS-REP Scanner](#as-rep-scanner)
 - [Delegation Mapper](#delegation-mapper)
@@ -22,6 +23,16 @@
 - [Hygiene Auditor](#hygiene-auditor)
 - [CVE Scanner](#cve-scanner)
 - [Scorer](#scorer)
+
+**v2 modules** (auto-discovered via `@register`; gated behind `--v2`):
+- [DCSync Rights](#dcsync-rights)
+- [Shadow Credentials](#shadow-credentials)
+- [BadSuccessor (CVE-2025-53779)](#badsuccessor-cve-2025-53779)
+- [ADCS Extended (ESC9 / ESC13 / ESC15)](#adcs-extended-esc9--esc13--esc15)
+- [Pre-Windows 2000 Compatible Access](#pre-windows-2000-compatible-access)
+- [GMSA + KDS Root Key audit (Golden dMSA prereq)](#gmsa--kds-root-key-audit-golden-dmsa-prereq)
+
+> See also: [Plugin Contract](Plugin-Contract) for how to write a new v2 module.
 
 ---
 
@@ -559,3 +570,319 @@ The scorer fills in account names and domain details in pre-formatted commands s
 ### Deduplication
 
 Findings are deduplicated by `(target, attack)` key — if both the delegation mapper and the CVE scanner flag the same issue from different angles, only one entry appears in the output.
+
+---
+
+# v2 modules (since v2.0)
+
+> All v2 modules use the [Plugin Contract](Plugin-Contract): subclass
+> `Module`, set `name`/`flag`/`description`/`category`, decorate with
+> `@register`, implement `scan(ctx) -> ScanResult`. The CLI auto-discovers
+> them when invoked with `--v2` — no per-module wiring in `cli.py`.
+>
+> Every v2 finding carries a MITRE ATT&CK technique ID, a `data` dict
+> with the SIDs / DNs needed to attach BloodHound CE custom edges, and
+> a `next_step` string with placeholders ready for kerb-chain
+> substitution.
+
+---
+
+## DCSync Rights
+
+**Flag:** `--v2` (auto-included; can be selected alone via `--only-flag dcsync` once that lands)
+
+### What it does
+
+The single biggest defensive check missing from kerb-map until v2.0 — closes
+brief §4.2. Walks `nTSecurityDescriptor` on the domain root and flags every
+principal that holds **both**:
+
+- `DS-Replication-Get-Changes` (extended-right GUID `1131f6aa-9c07-11d1-f79f-00c04fc2dcd2`)
+- `DS-Replication-Get-Changes-All` (`1131f6ad-9c07-11d1-f79f-00c04fc2dcd2`)
+
+Anyone holding both can run `secretsdump.py -just-dc-ntlm` and dump every
+NTDS hash in the domain without ever touching a DC. Domain Controllers hold
+these via the well-known `Domain Controllers` group; **anyone else** with
+both is either a Tier-0 admin by design, an old service account that was
+over-privileged once and never cleaned up, or a backdoor.
+
+### LDAP query
+
+A single `objectClass=domainDNS` query against the domain root, with the
+**SD-flags control** (OID `1.2.840.113556.1.4.801`, SDFlags = `0x07`). Without the control the DC strips the descriptor on the way out and the scan silently sees zero ACEs.
+
+### Severity bucketing
+
+| Condition | Severity | Priority |
+|---|---|---|
+| Non-default principal with **both** Get-Changes + Get-Changes-All | CRITICAL | 95 |
+| Non-default principal with **one of two** rights only | HIGH | 75 |
+| Domain Controllers / Domain Admins / Enterprise Admins / BUILTIN\Administrators | (suppressed — appears in raw output, not findings) | — |
+
+### MITRE
+
+`T1003.006` (OS Credential Dumping: DCSync).
+
+### BloodHound CE edge
+
+`KerbMapDCSyncBy` — source = principal SID, target = domain SID.
+
+### `next_step`
+
+```text
+secretsdump.py -just-dc-ntlm <domain>/<sam>:<pass>@<dc_ip>
+```
+
+`<pass>` is a kerb-chain placeholder; the `secretsdump-via-dcsync` play in
+the bundled `standard.yaml` substitutes it from captured loot.
+
+---
+
+## Shadow Credentials
+
+### What it does
+
+Detects the [Whisker](https://github.com/eladshamir/Whisker) attack-path —
+brief §4.1. Two complementary checks, each one LDAP query:
+
+1. **Inventory pass:** `(msDS-KeyCredentialLink=*)` across the directory.
+   Every account whose key-credential link is populated. On a clean
+   enterprise this is Windows Hello for Business workstations and *nothing
+   else*; a populated value on a service account or Tier-0 user is a
+   high-fidelity Whisker IOC.
+2. **ACL audit pass:** for every `adminCount=1` enabled user, walk the
+   DACL and flag non-well-known principals with `WriteProperty(msDS-KeyCredentialLink schema GUID 5b47d60f-6090-40b2-9f37-2a4de88f3063)`,
+   `GenericWrite`, or `GenericAll`. Anyone in this set can attach a key,
+   PKINIT for the target's TGT, and pull the target's NT hash.
+
+### Severity bucketing
+
+| Condition | Severity | Priority |
+|---|---|---|
+| Privileged account (Domain Admins / EA / Schema / Account Ops / Backup Ops) **with** populated key trust | CRITICAL | 90 |
+| Workstation (computer + Windows 10) with key trust | INFO | 10 (downranked — likely benign WHfB) |
+| Other account with populated key trust | HIGH | 70 |
+| Non-well-known principal with `WriteProperty(KeyCredentialLink)` on a Tier-0 target | CRITICAL | 92 |
+
+### MITRE
+
+`T1556.007` (Modify Authentication Process: Hybrid Identity).
+
+### BloodHound CE edge
+
+`KerbMapAddKeyCredentialLink` — source = writer SID, target = victim DN.
+
+### `next_step`
+
+```text
+# Inspect the populated keys
+pywhisker.py -d <domain> -u <op_user> -p <pass> --target <victim> --action list
+
+# (For the write-ACL finding) Add a key, then PKINIT for the hash
+pywhisker.py -d <domain> -u <writer> -p <pass> --target <victim> --action add
+gettgtpkinit.py -cert-pfx <victim>.pfx -pfx-pass <pfx_pass> <domain>/<victim> <victim>.ccache
+```
+
+---
+
+## BadSuccessor (CVE-2025-53779)
+
+### What it does
+
+Akamai's July 2025 dMSA abuse on Server 2025 domains. Write permission
+on **any** OU is sufficient to escalate to Domain Admin via:
+
+1. Create a new `msDS-DelegatedManagedServiceAccount` in the writable OU.
+2. Set `msDS-ManagedAccountPrecededByLink` → a Domain Admin.
+3. Authenticate as the dMSA — the KDC merges the predecessor's PAC into the dMSA's TGT.
+
+### Functional-level gate
+
+The whole module returns `applicable=false` on pre-Server-2025 domains
+(functional level < 10). dMSA objects don't exist there, and flagging
+"BadSuccessor possible" on a 2019 domain is just noise.
+
+### Two checks
+
+1. **Existing dMSA inventory** — `(objectClass=msDS-DelegatedManagedServiceAccount)`.
+   For each, resolve `msDS-ManagedAccountPrecededByLink` and check if the
+   predecessor has `adminCount=1` or is a member of Domain/Enterprise/Schema/etc. Admins.
+2. **OU CreateChild audit** — walk every OU + container DACL, flag non-well-known
+   principals with `GenericAll`/`GenericWrite`/`WriteDAC`/`WriteOwner` or
+   `CreateChild` scoped to the dMSA class GUID `0feb936f-47b3-49f2-9386-1dedc2c23765`.
+
+### Severity bucketing
+
+| Condition | Severity | Priority |
+|---|---|---|
+| Existing dMSA with privileged predecessor (= staged attack) | CRITICAL | 98 |
+| Non-default principal with CreateChild on an OU | HIGH | 88 |
+
+### MITRE
+
+`T1078.002` (Domain Accounts).
+
+### BloodHound CE edges
+
+- `KerbMapBadSuccessor` — source = dMSA DN, target = predecessor DN
+- `KerbMapCanCreateDMSA` — source = principal SID, target = OU DN
+
+### Reference
+
+- Akamai (Yuval Gordon): [Abusing dMSA for Privilege Escalation in Active Directory](https://www.akamai.com/blog/security-research/abusing-dmsa-for-privilege-escalation-in-active-directory)
+- `Get-BadSuccessorOUPermissions.ps1` — Akamai's reference defender script
+
+---
+
+## ADCS Extended (ESC9 / ESC13 / ESC15)
+
+### What it does
+
+Closes brief §2.3. The legacy `cves/adcs.py` module covers ESC1/2/3/8;
+this v2 module adds the three ADCS attack paths that emerged in 2024–2026:
+
+#### ESC9 — `CT_FLAG_NO_SECURITY_EXTENSION` (`msPKI-Enrollment-Flag` bit `0x80`)
+
+Template skips the `szOID_NTDS_CA_SECURITY_EXT` extension that Microsoft
+added in the May 2022 ADCS hardening. Operator with `WriteProperty(UPN)`
+on a target → swap UPN to admin's, enrol, revert, auth as admin.
+
+#### ESC13 — `msDS-OIDToGroupLink`
+
+Template's `msPKI-Certificate-Policy` OID maps to a privileged AD group
+via the OID container's `msDS-OIDToGroupLink`. Anyone who enrols receives
+that group's PAC SID on Kerberos auth.
+
+#### ESC15 / EKUwu (CVE-2024-49019)
+
+V1 templates (`msPKI-Template-Schema-Version=1`) accept attacker-supplied
+Application Policies in the CSR, overriding template EKUs. Patched April
+2024 but defenders still need the inventory to confirm CA build.
+
+### Implementation
+
+One LDAP query against the Configuration NC's `pKICertificateTemplate`
+class plus one ACL pass per template. ESC9/13/15 all reuse the same
+enrolment-trustee set, so the module costs one extra round-trip vs.
+the legacy ADCS module — not three.
+
+### Severity bucketing
+
+| Finding | Severity | Priority | Notes |
+|---|---|---|---|
+| ESC9 (no-security-ext + publicly enrolable) | HIGH | 82 | Conditional on UPN-write target |
+| ESC13 (OID linked to privileged group + publicly enrolable) | CRITICAL | 92 | Direct PAC-SID injection |
+| ESC15 (v1 + publicly enrolable) | HIGH | 80 | Patched April 2024 — inventory matters |
+
+### MITRE
+
+`T1649` (Steal or Forge Authentication Certificates).
+
+### BloodHound CE edges
+
+- `KerbMapEsc9` — source = template DN, target = domain SID
+- `KerbMapEsc13LinkedTo` — source = template DN, target = linked group SID (one edge per linked group)
+- `KerbMapEsc15` — source = template DN, target = domain SID
+
+### Reference
+
+- TrustedSec: [EKUwu — Not Just Another AD CS ESC](https://trustedsec.com/blog/ekuwu-not-just-another-ad-cs-esc)
+- SwissKy: [InternalAllTheThings — AD CS ESC reference](https://swisskyrepo.github.io/InternalAllTheThings/active-directory/ad-adcs-esc/)
+
+---
+
+## Pre-Windows 2000 Compatible Access
+
+### What it does
+
+Closes brief §4.4. Microsoft still pre-populates fresh installs of Server
+2022/2025 with `Authenticated Users` already inside `BUILTIN\Pre-Windows
+2000 Compatible Access` (`S-1-5-32-554`). That makes RID cycling, `net
+user /domain`, and full-directory user/group enumeration trivial for
+*any* authenticated principal.
+
+### Severity bucketing
+
+| Member of the group | Severity | Priority |
+|---|---|---|
+| `Anonymous Logon` (`S-1-5-7`) | CRITICAL | 95 |
+| `Authenticated Users` / `Everyone` | HIGH | 78 |
+| Any non-default principal | MEDIUM | 55 |
+| **Compound:** dsHeuristics char 7 = `2` AND Auth Users / Everyone present | CRITICAL | 96 |
+
+The compound finding is the worst case — the dsHeuristics flag enables
+anonymous LDAP binds (MS-ADTS §3.1.1.4.5), which combined with permissive
+Pre-Win2k membership yields full unauthenticated directory reads.
+
+### MITRE
+
+`T1087.002` (Account Discovery: Domain Account).
+
+### BloodHound CE edges
+
+- `KerbMapPreWin2kMember` — source = member SID, target = `S-1-5-32-554`
+- `KerbMapAnonymousLdapEnabled` — source = `S-1-5-32-554`, target = domain SID (compound finding only)
+
+### Reference
+
+- Semperis: [Security Risks of Pre-Windows 2000 Compatibility on Windows 2022](https://www.semperis.com/blog/security-risks-pre-windows-2000-compatibility-windows-2022/)
+- MS-ADTS §3.1.1.4.5 (the dsHeuristics string)
+
+---
+
+## GMSA + KDS Root Key audit (Golden dMSA prereq)
+
+### What it does
+
+Three checks bundled into one module. Closes brief §4.3 and adds the
+Semperis Golden dMSA detection from July 2025.
+
+1. **KDS root key audit** — walks `(objectClass=msKds-ProvRootKey)`
+   under the Configuration NC and parses each key's DACL. Domain
+   Controllers (RID 516) + LocalSystem (`S-1-5-18`) are expected
+   readers; **anyone else** with read access is the Golden dMSA
+   prerequisite. With a readable KDS root + the ~1024 possible
+   ManagedPasswordId structures, an attacker can compute any
+   gMSA / dMSA password offline.
+2. **gMSA inventory** — every `msDS-GroupManagedServiceAccount`,
+   parsing `msDS-GroupMSAMembership` SD to list who can legitimately
+   retrieve the password. Non-default readers = HIGH finding.
+3. **dMSA inventory** — every `msDS-DelegatedManagedServiceAccount`
+   listed in raw output (the BadSuccessor module covers the
+   predecessor-link finding logic; this completes the visibility
+   picture).
+
+### Severity bucketing
+
+| Finding | Severity | Priority |
+|---|---|---|
+| Non-default reader on a KDS root key | CRITICAL | 97 |
+| Non-default reader of a specific gMSA's password | HIGH | 82 |
+
+KDS-key findings are **collapsed per key** — multiple extra readers on
+the same key produce ONE finding listing all of them, not N noisy
+findings.
+
+### MITRE
+
+`T1098.001` (Account Manipulation — gMSA password derivation).
+
+### BloodHound CE edges
+
+- `KerbMapKdsReadable` — source = reader SID, target = KDS key CN (one edge per reader)
+- `KerbMapGmsaReader` — source = reader SID, target = gMSA sAMAccountName (one edge per reader)
+
+### `next_step`
+
+```text
+# Verify the KDS read works as one of the listed principals
+python3 GoldenDMSA.py -d <domain> -dc-ip <dc> -u <listed_principal> -p <pass> --list-keys
+
+# For gMSA password retrieval when our cred matches a non-default reader
+python3 -m gMSADumper -u <reader> -p <pass> -d <domain>
+```
+
+### Reference
+
+- Semperis (July 2025): [Critical Golden dMSA Attack in Windows Server](https://thehackernews.com/2025/07/critical-golden-dmsa-attack-in-windows.html)
+- Reference tool: [Semperis/GoldenDMSA](https://github.com/Semperis/GoldenDMSA)

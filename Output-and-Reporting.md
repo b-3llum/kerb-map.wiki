@@ -250,8 +250,84 @@ nobody mistakes it for a real BloodHound zip.
 | Edges (`HasSession`, `MemberOf`, `AdminTo`, etc.) | No edges |
 | Conformant `meta.type` / `meta.methods` | Custom `meta` block |
 
-The full BH-CE-compatible exporter is tracked in
-[`CLAUDE_CODE_BRIEF`](https://github.com/b-3llum/kerb-map/blob/main/files/CLAUDE_CODE_BRIEF.md) §1.6 option (a).
+The bloodhound-lite format remains supported in v2.0 (kerb-chain replays
+from it), but for actual BloodHound ingestion use `-o bloodhound-ce`
+documented next.
+
+---
+
+## BloodHound CE Export
+
+Real BloodHound CE 5.x ingestible format — the deferred §1.6 option (a)
+of the brief, shipped in v2.0.
+
+```bash
+kerb-map -d corp.local -dc 192.168.1.10 -u jsmith -p \
+    --v2 -o bloodhound-ce
+# → kerb-map_corp.local_<ts>.bloodhound.zip
+
+# Drag the zip into the BloodHound CE UI; it ingests as if it came from
+# SharpHound, with our custom edges layered on top.
+```
+
+### What's in the zip
+
+| File | Content |
+|---|---|
+| `users.json` | One node per user object with full `S-1-5-21-...` ObjectIdentifier, all the SharpHound parity properties (`hasspn`, `dontreqpreauth`, `unconstraineddelegation`, `serviceprincipalnames`, `pwdlastset`, `lastlogontimestamp`, `sidhistory`, `allowedtodelegate`), `PrimaryGroupSID` derived from `primaryGroupID`. |
+| `computers.json` | Computer nodes with full SharpHound shape including empty `Sessions` / `LocalAdmins` / `RemoteDesktopUsers` result blocks (BH ingestor rejects nodes that omit them). |
+| `groups.json` | Group nodes with `Members` carrying member DNs (BH resolves them to SIDs server-side). |
+| `domains.json` | One node, gated on whether kerb-map captured the domain SID — empty list when unknown rather than a malformed placeholder. |
+| `kerbmap_edges.json` | **Optional** — present only when v2 findings produced graph edges. See custom edges below. |
+
+### KerbMap custom edges
+
+Findings produced by the v2 modules emit Cypher-queryable edges that
+layer on top of SharpHound's standard edges. Operators can write things
+like:
+
+```cypher
+MATCH (u:User)-[:KerbMapEsc13LinkedTo]->(g:Group)
+WHERE g.samaccountname IN ['Domain Admins', 'Enterprise Admins']
+RETURN u, g
+```
+
+| Edge | Source | Target | Producing module |
+|---|---|---|---|
+| `KerbMapDCSyncBy` | principal SID | domain SID | DCSync Rights |
+| `KerbMapAddKeyCredentialLink` | writer SID | victim DN | Shadow Credentials (write-ACL only) |
+| `KerbMapBadSuccessor` | dMSA DN | predecessor DN | BadSuccessor (staged) |
+| `KerbMapCanCreateDMSA` | principal SID | OU DN | BadSuccessor (writable OU) |
+| `KerbMapEsc9` | template DN | domain SID | ADCS Extended (ESC9) |
+| `KerbMapEsc13LinkedTo` | template DN | linked group SID | ADCS Extended (ESC13 — one edge per linked privileged group) |
+| `KerbMapEsc15` | template DN | domain SID | ADCS Extended (ESC15 / EKUwu) |
+| `KerbMapPreWin2kMember` | member SID | `S-1-5-32-554` | Pre-Windows 2000 Compatible Access |
+| `KerbMapAnonymousLdapEnabled` | `S-1-5-32-554` | domain SID | Pre-Win2k compound (dsHeuristics + permissive group) |
+| `KerbMapKdsReadable` | reader SID | KDS key CN | GMSA + KDS audit (one edge per non-default reader) |
+| `KerbMapGmsaReader` | reader SID | gMSA sAMAccountName | GMSA + KDS audit (one edge per non-default reader) |
+
+### Cardinality choices
+
+Edge cardinality is intentional, not accidental:
+
+- **ESC13** fans out one edge per linked privileged group. So a single
+  ESC13 template that links to both `Domain Admins` and `Schema Admins`
+  produces two edges — each (template, group) pair is queryable on its own.
+- **KDS root keys** fan out one edge per extra reader. "Who can read
+  which key" becomes a direct Cypher query.
+- **gMSA reader findings** fan out one edge per reader for the same reason.
+- **Single-target findings** (ESC9, ESC15, Pre-Win2k member) collapse to
+  one edge — the finding *is* the pair already.
+
+### What's deliberately omitted
+
+- The Shadow Credentials **inventory** finding (someone has WHfB
+  configured) doesn't emit an edge. It's an IOC, not an attack-path
+  semantic — surfaces in the JSON / terminal output but doesn't pollute
+  the graph.
+- Findings missing the data fields needed to attach a graph edge are
+  **skipped silently**. They still appear in the JSON / terminal output
+  / `journal.json` for kerb-chain — just not as graph edges.
 
 ---
 
